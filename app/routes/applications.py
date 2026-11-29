@@ -24,10 +24,12 @@ import uuid as uuid_mod
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 
+from app.config import settings
 from app.database.connection import execute_query, fetch_one
 from app.models.vacancy import VacancyStatus
+from app.services.email_service import send_email
 from app.services.encryption_service import encrypt_file, encrypt_pii
 from app.validators.application_validator import (
     MAX_FILE_SIZE,
@@ -43,9 +45,37 @@ router = APIRouter(prefix="/vacancies", tags=["applications"])
 CV_STORAGE_DIR = os.getenv("CV_STORAGE_DIR", "/app/data/cvs")
 
 
+async def notify_new_application(
+    vacancy_title: str, applicant_name: str, application_id: str, submitted_at: str
+) -> None:
+    """
+    Tell the hiring inbox an application arrived.
+
+    Contact details and the CV stay encrypted in the database, so they are not
+    sent. A mail failure must never affect the application, which is already saved.
+    """
+    if not settings.careers_notify_email:
+        return
+
+    title = " ".join(vacancy_title.split())
+    body = (
+        "A new job application has been received.\n\n"
+        f"Role: {title}\n"
+        f"Applicant: {' '.join(applicant_name.split())}\n"
+        f"Submitted: {submitted_at}\n"
+        f"Application ID: {application_id}\n\n"
+        "Open the careers admin to review the CV and contact details."
+    )
+    try:
+        await send_email(settings.careers_notify_email, f"New application: {title}", body)
+    except Exception as e:
+        logger.error(f"New-application notification failed for {application_id}: {e}")
+
+
 @router.post("/{vacancy_id}/apply", status_code=201)
 async def submit_application(
     vacancy_id: UUID,
+    background_tasks: BackgroundTasks,
     full_name: str = Form(default=None),
     email: str = Form(default=None),
     phone: Optional[str] = Form(default=None),
@@ -65,7 +95,7 @@ async def submit_application(
     """
     # 1. Validate vacancy exists and is open
     vacancy_row = await fetch_one(
-        "SELECT id, status FROM vacancies WHERE id = $1",
+        "SELECT id, status, title FROM vacancies WHERE id = $1",
         vacancy_id,
     )
 
@@ -159,6 +189,15 @@ async def submit_application(
 
         logger.info(
             f"Application submitted for vacancy {vacancy_id}: id={row['id']}"
+        )
+
+        # Runs after the response is sent, so the applicant never waits on SMTP.
+        background_tasks.add_task(
+            notify_new_application,
+            vacancy_row.get("title") or "Unknown role",
+            full_name.strip(),
+            str(row["id"]),
+            row["submitted_at"].isoformat(),
         )
 
         return {

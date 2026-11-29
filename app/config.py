@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     smtp_password: Optional[str] = None
     smtp_from_email: str = "careers@aivory.id"
 
+    # Inbox told about each new application. Empty string turns it off.
+    careers_notify_email: str = "career@aivory.uk"
+
     # CORS configuration
     cors_origins: list[str] = ["*"]
 
