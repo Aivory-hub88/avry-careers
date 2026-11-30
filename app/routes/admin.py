@@ -139,6 +139,20 @@ async def list_vacancies_admin(
     return vacancies
 
 
+@router.get("/vacancies/{vacancy_id}")
+async def get_vacancy_admin(
+    vacancy_id: UUID,
+    _admin: dict = Depends(require_admin),
+):
+    """
+    One vacancy of any status, for the admin editor to load before editing.
+    """
+    vacancy = await get_vacancy_by_id(vacancy_id)
+    if vacancy is None:
+        raise HTTPException(status_code=404, detail="Vacancy not found")
+    return vacancy
+
+
 @router.put("/vacancies/{vacancy_id}")
 async def update_vacancy_endpoint(
     vacancy_id: UUID,
