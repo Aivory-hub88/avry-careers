@@ -41,7 +41,9 @@ async def send_email(to_email: str, subject: str, body: str) -> None:
             port=settings.smtp_port,
             username=settings.smtp_user,
             password=settings.smtp_password,
-            start_tls=True,
+            # 587 is STARTTLS; 465 is implicit TLS (Cloudflare Email Sending only offers 465).
+            start_tls=settings.smtp_port != 465,
+            use_tls=settings.smtp_port == 465,
         )
         logger.info(f"Email sent successfully to {to_email}")
     except aiosmtplib.SMTPException as e:
